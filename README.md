@@ -43,5 +43,3 @@ Interop tests in `httpx.zig` (`src/interop_test.zig`) are gated on
 ## License
 
 MIT
-EOF
-echo done
