@@ -157,3 +157,123 @@ test "rate limiter: clear resets all entries" {
     rl.clear();
     try std.testing.expect((try rl.check("k", 3)) != null);
 }
+
+// ---------------------------------------------------------------------------
+// Client cookie jar security (RFC 6265 scoping)
+// ---------------------------------------------------------------------------
+
+test "cookie jar: secure cookies never emitted over plain HTTP" {
+    const jar_mod = httpx.cookies;
+    var jar = jar_mod.Jar.init(std.testing.allocator);
+    defer jar.deinit();
+    jar.setFromHeader("s=secret; Path=/; Secure", "example.com");
+    var buf: [256]u8 = undefined;
+    try std.testing.expect(jar.cookieHeader("example.com", "/", false, &buf) == null);
+    const h = jar.cookieHeader("example.com", "/", true, &buf);
+    try std.testing.expect(h != null);
+    try std.testing.expectEqualStrings("s=secret", h.?);
+}
+
+test "cookie jar: domain scoping prevents cross-domain leak" {
+    const jar_mod = httpx.cookies;
+    var jar = jar_mod.Jar.init(std.testing.allocator);
+    defer jar.deinit();
+    jar.setFromHeader("a=1; Domain=example.com; Path=/", "example.com");
+    var buf: [256]u8 = undefined;
+    // Same domain OK.
+    try std.testing.expect(jar.cookieHeader("example.com", "/", false, &buf) != null);
+    // Subdomain OK (domain match).
+    try std.testing.expect(jar.cookieHeader("sub.example.com", "/", false, &buf) != null);
+    // Unrelated domain must NOT receive the cookie.
+    try std.testing.expect(jar.cookieHeader("evil.com", "/", false, &buf) == null);
+    try std.testing.expect(jar.cookieHeader("notexample.com", "/", false, &buf) == null);
+    // Suffix spoof: example.com.evil.com must not match.
+    try std.testing.expect(jar.cookieHeader("example.com.evil.com", "/", false, &buf) == null);
+}
+
+test "cookie jar: path scoping prevents cross-path leak" {
+    const jar_mod = httpx.cookies;
+    var jar = jar_mod.Jar.init(std.testing.allocator);
+    defer jar.deinit();
+    jar.setFromHeader("a=1; Path=/admin; Secure", "example.com");
+    var buf: [256]u8 = undefined;
+    // Exact and sub-path OK (over TLS).
+    try std.testing.expect(jar.cookieHeader("example.com", "/admin", true, &buf) != null);
+    try std.testing.expect(jar.cookieHeader("example.com", "/admin/users", true, &buf) != null);
+    // Different path must not receive.
+    try std.testing.expect(jar.cookieHeader("example.com", "/public", true, &buf) == null);
+    try std.testing.expect(jar.cookieHeader("example.com", "/", true, &buf) == null);
+}
+
+test "cookie jar: HttpOnly is stored but jar still emits (transport enforces)" {
+    const jar_mod = httpx.cookies;
+    var jar = jar_mod.Jar.init(std.testing.allocator);
+    defer jar.deinit();
+    jar.setFromHeader("sess=xyz; Path=/; HttpOnly", "example.com");
+    var buf: [256]u8 = undefined;
+    const h = jar.cookieHeader("example.com", "/", false, &buf);
+    try std.testing.expect(h != null);
+    try std.testing.expectEqualStrings("sess=xyz", h.?);
+}
+
+test "cookie jar: bounded by maxCookies" {
+    const jar_mod = httpx.cookies;
+    var jar = jar_mod.Jar.init(std.testing.allocator);
+    defer jar.deinit();
+    jar.maxCookies = 4;
+    var i: usize = 0;
+    while (i < 10) : (i += 1) {
+        var hdr: [64]u8 = undefined;
+        const s = try std.fmt.bufPrint(&hdr, "c{d}=v{d}; Path=/", .{ i, i });
+        jar.setFromHeader(s, "example.com");
+    }
+    try std.testing.expect(jar.cookies.items.len <= 4);
+}
+
+test "cookie jar: expiry purges" {
+    const jar_mod = httpx.cookies;
+    var jar = jar_mod.Jar.init(std.testing.allocator);
+    defer jar.deinit();
+    jar.setFromHeader("t=1; Max-Age=0", "example.com");
+    jar.purgeExpired();
+    var buf: [256]u8 = undefined;
+    try std.testing.expect(jar.cookieHeader("example.com", "/", false, &buf) == null);
+}
+
+// ---------------------------------------------------------------------------
+// URI parsing security
+// ---------------------------------------------------------------------------
+
+test "uri: hasPathTraversal detects encoded and raw traversal" {
+    const uri = httpx.uri;
+    try std.testing.expect(uri.hasPathTraversal("/../etc/passwd"));
+    try std.testing.expect(uri.hasPathTraversal("/a/../../etc/passwd"));
+    try std.testing.expect(uri.hasPathTraversal("/foo\\..\\bar"));
+    // null byte
+    const withNull = [_]u8{ '/', 'a', 0, 'b' };
+    try std.testing.expect(uri.hasPathTraversal(&withNull));
+    // clean path
+    try std.testing.expect(!uri.hasPathTraversal("/css/app.css"));
+    try std.testing.expect(!uri.hasPathTraversal("/api/users/123"));
+}
+
+test "uri: parse extracts host/port without userinfo confusion" {
+    const uri = httpx.uri;
+    const u = try uri.parse("https://evil.com@example.com/path");
+    // userinfo should be separated; host is example.com
+    try std.testing.expectEqualStrings("example.com", u.host);
+    try std.testing.expectEqualStrings("evil.com", u.userinfo);
+}
+
+test "uri: parse handles IPv6 literals and ports" {
+    const uri = httpx.uri;
+    const u = try uri.parse("http://[::1]:8080/path");
+    try std.testing.expectEqualStrings("::1", u.host);
+    try std.testing.expectEqual(@as(u16, 8080), u.port);
+}
+
+test "uri: parse handles missing scheme as path" {
+    const uri = httpx.uri;
+    const u = try uri.parse("/just/a/path");
+    try std.testing.expectEqualStrings("/just/a/path", u.path);
+}
