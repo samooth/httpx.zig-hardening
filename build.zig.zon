@@ -4,8 +4,8 @@
     .minimum_zig_version = "0.16.0",
     .dependencies = .{
         .httpx = .{
-            .url = "https://github.com/samooth/httpx.zig/archive/refs/tags/0.2.4.tar.gz",
-            .hash = "httpx-0.2.4-8qj2elG2BgHz7Oy21aS1WeBZzseAEziSxP2wi7Jh9lfQ",
+            .url = "https://github.com/samooth/httpx.zig/archive/da272e96de827b116d632df62eb1b682e09983bb.tar.gz",
+            .hash = "httpx-0.2.4-8qj2elAWCgHJXqHLEgKw_o-8BzQtQgO5asgy9gzbXoSJ",
         },
     },
     .paths = .{
