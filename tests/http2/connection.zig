@@ -30,7 +30,10 @@ fn prefaceBytes(a: std.mem.Allocator) ![]u8 {
 test "h2: bad connection preface is rejected" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
 
     const garbage = "NOT AN HTTP/2 PREFACE AT ALL\r\n\r\n";
     try std.testing.expectError(conn.Error.ProtocolViolation, s.feed(garbage));
@@ -39,7 +42,10 @@ test "h2: bad connection preface is rejected" {
 test "h2: SETTINGS initialWindowSize beyond MAX_WINDOW is flow-control error" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
 
     // Preface only (no settings) — server waits; feed preface first.
     const preface = frame.CONNECTION_PREFACE;
@@ -58,7 +64,10 @@ test "h2: SETTINGS initialWindowSize beyond MAX_WINDOW is flow-control error" {
 test "h2: SETTINGS maxFrameSize below minimum is protocol error" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
 
     try s.feed(frame.CONNECTION_PREFACE);
 
@@ -74,7 +83,10 @@ test "h2: SETTINGS maxFrameSize below minimum is protocol error" {
 test "h2: SETTINGS enablePush > 1 is protocol error" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
 
     try s.feed(frame.CONNECTION_PREFACE);
 
@@ -90,7 +102,10 @@ test "h2: SETTINGS enablePush > 1 is protocol error" {
 test "h2: frame on stream 0 for stream-level type is protocol error" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
 
     // Complete handshake with empty settings.
     const pb = try prefaceBytes(a);
@@ -107,7 +122,10 @@ test "h2: frame on stream 0 for stream-level type is protocol error" {
 test "h2: orphan CONTINUATION without HEADERS is protocol error" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
 
     const pb = try prefaceBytes(a);
     defer a.free(pb);
@@ -123,7 +141,10 @@ test "h2: orphan CONTINUATION without HEADERS is protocol error" {
 test "h2: oversized frame (beyond maxFrameSize) is frame size error" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
 
     const pb = try prefaceBytes(a);
     defer a.free(pb);
@@ -150,7 +171,10 @@ test "h2: oversized frame (beyond maxFrameSize) is frame size error" {
 test "h2: zero WINDOW_UPDATE increment is protocol error" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
 
     const pb = try prefaceBytes(a);
     defer a.free(pb);
@@ -170,7 +194,10 @@ test "h2: max concurrent streams enforced" {
     // init uses default settings (100). We'll lower via localSettings after init.
     s.* = try conn.Session.init(a, .server, cbs);
     s.localSettings.maxConcurrentStreams = 1;
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
 
     const pb = try prefaceBytes(a);
     defer a.free(pb);
@@ -193,7 +220,10 @@ test "h2: max concurrent streams enforced" {
 test "h2: HPACK dynamic table size update beyond protocol max is invalid" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
 
     // Build a HEADERS frame whose HPACK block is a dynamic table size update to 1<<30.
     // HPACK size update: 001xxxxx with value. Encode 2^30 as continuation.
@@ -225,7 +255,11 @@ test "h2: stream header block fuzz (truncation) does not crash" {
     while (round < 200) : (round += 1) {
         for (&buf) |*b| b.* = rng.int(u8);
         // Try parsing frame header; must not panic.
-        if (buf.len >= frame.FRAME_HEADER_SIZE) { var hbuf: [frame.FRAME_HEADER_SIZE]u8 = undefined; @memcpy(&hbuf, buf[0..frame.FRAME_HEADER_SIZE]); _ = frame.FrameHeader.parse(&hbuf); }
+        if (buf.len >= frame.FRAME_HEADER_SIZE) {
+            var hbuf: [frame.FRAME_HEADER_SIZE]u8 = undefined;
+            @memcpy(&hbuf, buf[0..frame.FRAME_HEADER_SIZE]);
+            _ = frame.FrameHeader.parse(&hbuf);
+        }
     }
 }
 
@@ -258,7 +292,10 @@ fn feedHeaders(a: std.mem.Allocator, s: *conn.Session, sid: u31, block: []const 
 test "h2: interleaved frame during a CONTINUATION chain is a protocol error" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
     const pb = try prefaceBytes(a);
     defer a.free(pb);
     try s.feed(pb);
@@ -278,7 +315,10 @@ test "h2: interleaved frame during a CONTINUATION chain is a protocol error" {
 test "h2: CONTINUATION on a different stream than HEADERS is a protocol error" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
     const pb = try prefaceBytes(a);
     defer a.free(pb);
     try s.feed(pb);
@@ -297,7 +337,10 @@ test "h2: CONTINUATION on a different stream than HEADERS is a protocol error" {
 test "h2: client-initiated even stream id is a protocol error on the server" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
     const pb = try prefaceBytes(a);
     defer a.free(pb);
     try s.feed(pb);
@@ -310,7 +353,10 @@ test "h2: client-initiated even stream id is a protocol error on the server" {
 test "h2: stream ids must increase" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
     const pb = try prefaceBytes(a);
     defer a.free(pb);
     try s.feed(pb);
@@ -324,7 +370,10 @@ test "h2: stream ids must increase" {
 test "h2: PUSH_PROMISE from a client is a protocol error on the server" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
     const pb = try prefaceBytes(a);
     defer a.free(pb);
     try s.feed(pb);
@@ -343,7 +392,10 @@ test "h2: PUSH_PROMISE from a client is a protocol error on the server" {
 test "h2: WINDOW_UPDATE overflowing the connection window is a flow-control error" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
     const pb = try prefaceBytes(a);
     defer a.free(pb);
     try s.feed(pb);
@@ -357,7 +409,10 @@ test "h2: WINDOW_UPDATE overflowing the connection window is a flow-control erro
 test "h2: DATA beyond the connection receive window is a flow-control error" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
     const pb = try prefaceBytes(a);
     defer a.free(pb);
     try s.feed(pb);
@@ -377,7 +432,10 @@ test "h2: DATA beyond the connection receive window is a flow-control error" {
 test "h2: RST_STREAM on an idle stream is a protocol error" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
     const pb = try prefaceBytes(a);
     defer a.free(pb);
     try s.feed(pb);
@@ -391,7 +449,10 @@ test "h2: RST_STREAM on an idle stream is a protocol error" {
 test "h2: GOAWAY refuses new streams above last-stream-id" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
     const pb = try prefaceBytes(a);
     defer a.free(pb);
     try s.feed(pb);
@@ -409,7 +470,10 @@ test "h2: GOAWAY refuses new streams above last-stream-id" {
 test "h2: header list size limit is enforced when configured" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
     const pb = try prefaceBytes(a);
     defer a.free(pb);
     try s.feed(pb);
@@ -429,7 +493,10 @@ test "h2: header list size limit is enforced when configured" {
 test "h2: SETTINGS ACK without a pending SETTINGS is a protocol error" {
     const a = std.testing.allocator;
     const s = try makeServerSession(a);
-    defer { s.deinit(); a.destroy(s); }
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
     const pb = try prefaceBytes(a);
     defer a.free(pb);
     try s.feed(pb);

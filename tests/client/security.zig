@@ -63,7 +63,7 @@ test "basic auth: encode/parse roundtrip with special chars" {
     const hv = basic.encodeHeaderValue(&buf, "user", "p@ss:w0rd!");
     var decoded: [128]u8 = undefined;
     const c = try basic.parse(hv, &decoded);
-        try std.testing.expectEqualStrings("user", c.username);
+    try std.testing.expectEqualStrings("user", c.username);
     try std.testing.expectEqualStrings("p@ss:w0rd!", c.password);
 }
 
