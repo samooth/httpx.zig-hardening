@@ -160,7 +160,7 @@ test "server: oversized body rejected, not buffered" {
     var client = tcp.connect(ctx.io, "127.0.0.1", srv.localPort()) catch return;
     defer client.close();
 
-    const body = "A" ** 128;
+    const body = @as([128]u8, @splat('A'));
     var reqBuf: [256]u8 = undefined;
     const raw = try std.fmt.bufPrint(&reqBuf, "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: {d}\r\n\r\n{s}", .{ body.len, body });
     try client.writeAll(raw);

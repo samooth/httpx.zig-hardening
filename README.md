@@ -4,36 +4,43 @@ Extended security hardening suite for [httpx.zig](https://github.com/samooth/htt
 
 The in-tree tests of `httpx.zig` cover parser/framing/middleware invariants at
 unit level. This repository holds the **heavier** suites that are too costly,
-flaky, or environment-dependent to live in the main repo's default CI:
+flaky, or environment-dependent to live in the main repo's default CI.
 
-- TLS handshake-level (SNI, session tickets, 0-RTT replay, client certs)
-- HTTP/2 connection-level (stream state machine, flow control, HPACK runtime)
-- HTTP/3 connection-level (QPACK, encoder/decoder streams, 0-RTT)
-- Load / resource exhaustion (slowloris, connection floods, memory)
-- Client security (redirects, cookies, proxy, SOCKS)
-- WebSocket handshake and frame handling
-- Compression zip bombs
-- FTP server security
-- Template engine XSS
+## Suites
+
+| Suite | Tests | Focus |
+|---|---|---|
+| compression | 8 | Zip bombs (gzip/deflate/brotli/zstd), corrupt input, bounds |
+| client | 24 | Auth (Basic/Bearer), cookies scoping, URI traversal, rate limits |
+| websocket | 15 | Handshake accept, frame invariants, masking, fuzz |
+| http2 | 11 | Connection-level: preface, SETTINGS, flow control, concurrency, HPACK |
+| http3 | 16 | Connection-level: settings, control frames, stream creation, QPACK bounds |
+| load | 7 | Worker pool, connection flood, slowloris, oversized body, eviction |
+| templates | 6 | XSS autoescape, attribute injection, delimiter injection |
+| ftp | 4 | Auth gating, wrong password, oversized commands |
+| tls | 4 | TLS 1.3 handshake, SNI mismatch, bad CA, no TLS 1.2 |
+| integration | 1 | End-to-end client/server smoke |
+
+Run a single suite: `zig build test-<name>` (e.g. `zig build test-tls`).
 
 ## Status
 
-Scaffolding only. Each suite under `tests/` is a placeholder. Contributions
-welcome: implement a suite, remove the placeholder, open a PR.
+All suites implemented. Contributions welcome for deeper coverage
+(0-RTT replay, HTTP/2 full stream state machine, load/soak tests).
 
 ## Build
 
-Requires Zig 0.16.0.
+Requires Zig 0.16.0 and (for the `tls` suite) `openssl` on PATH.
 
 ```bash
 zig build test                 # all suites
-zig build test-tls-handshake   # single suite
+zig build test-tls            # single suite
 ```
 
 ## Relationship to httpx.zig
 
 - `httpx.zig` (main repo) keeps fast, hermetic, unit-level security tests
-  that run on every commit.
+  that run on every commit (`zig build test`).
 - This repo holds integration/load/interop tests that need real sockets,
   external binaries (openssl, curl, aioquic), or long runtimes.
 
@@ -43,3 +50,5 @@ Interop tests in `httpx.zig` (`src/interop_test.zig`) are gated on
 ## License
 
 MIT
+EOF
+echo done
