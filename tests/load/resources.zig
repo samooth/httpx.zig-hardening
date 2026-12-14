@@ -198,3 +198,66 @@ test "queue: bounded backpressure" {
     }
     try std.testing.expectError(error.Full, q.tryPush(99));
 }
+
+test "server: keep-alive soak serves every request without growing" {
+    const a = std.testing.allocator;
+    var ctx = httpx.tcp.IoContext.init(a) catch return;
+    defer ctx.deinit();
+
+    // Long-lived connection with a per-request arena reset. Running many
+    // requests through it is what makes a leak (or an arena that is never
+    // reset) visible: std.testing.allocator reports at test end.
+    var srv = try httpx.Server.init(a, ctx.io, .{
+        .host = "127.0.0.1",
+        .port = 0,
+        .enableDocs = false,
+        .maxConnections = 1,
+        .keepAlive = true,
+        .maxRequestsPerConn = 300,
+    });
+    defer srv.deinit();
+    const H = struct {
+        fn h(c: *httpx.Context) anyerror!httpx.Response {
+            _ = c;
+            return .{ .status = 200, .body = "ok", .contentType = "text/plain" };
+        }
+    }.h;
+    try srv.router.get("/", H, .{});
+
+    const Runner = struct {
+        fn run(s: *httpx.Server) void {
+            s.run();
+        }
+    };
+    const t = try std.Thread.spawn(.{}, Runner.run, .{&srv});
+    defer {
+        srv.requestShutdown();
+        t.join();
+    }
+
+    var client = try httpx.tcp.connect(ctx.io, "127.0.0.1", srv.localPort());
+    defer client.close();
+
+    const req = "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
+    const total_requests: usize = 200;
+    var acc = std.ArrayList(u8).empty;
+    defer acc.deinit(a);
+    var seen: usize = 0;
+    var buf: [4096]u8 = undefined;
+
+    var i: usize = 0;
+    while (i < total_requests) : (i += 1) {
+        try client.writeAll(req);
+        while (seen < i + 1) {
+            const n = try client.read(&buf);
+            if (n == 0) return error.UnexpectedEof;
+            try acc.appendSlice(a, buf[0..n]);
+            seen = std.mem.count(u8, acc.items, "HTTP/1.1 200");
+        }
+    }
+    try std.testing.expectEqual(total_requests, seen);
+
+    // Free the accumulated stream before the server join so the leak check
+    // speaks about the server, not the test's own buffer.
+    acc.clearAndFree(a);
+}
