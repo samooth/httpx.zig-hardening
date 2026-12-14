@@ -228,3 +228,214 @@ test "h2: stream header block fuzz (truncation) does not crash" {
         if (buf.len >= frame.FRAME_HEADER_SIZE) { var hbuf: [frame.FRAME_HEADER_SIZE]u8 = undefined; @memcpy(&hbuf, buf[0..frame.FRAME_HEADER_SIZE]); _ = frame.FrameHeader.parse(&hbuf); }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Stream state machine
+// ---------------------------------------------------------------------------
+
+fn encodeRequestBlock(a: std.mem.Allocator) ![]u8 {
+    var enc = h2.hpack.Encoder.init(a);
+    defer enc.deinit();
+    var block = std.ArrayList(u8).empty;
+    errdefer block.deinit(a);
+    try enc.encode(&block, ":method", "GET", .without, false);
+    try enc.encode(&block, ":scheme", "http", .without, false);
+    try enc.encode(&block, ":path", "/", .without, false);
+    return block.toOwnedSlice(a);
+}
+
+fn feedHeaders(a: std.mem.Allocator, s: *conn.Session, sid: u31, block: []const u8, endHeaders: bool, endStream: bool) !void {
+    var out = std.ArrayList(u8).empty;
+    defer out.deinit(a);
+    var flags: u8 = 0;
+    if (endHeaders) flags |= frame.Flags.END_HEADERS;
+    if (endStream) flags |= frame.Flags.END_STREAM;
+    try frame.writeHeader(&out, a, block.len, .headers, flags, sid);
+    try out.appendSlice(a, block);
+    try s.feed(out.items);
+}
+
+test "h2: interleaved frame during a CONTINUATION chain is a protocol error" {
+    const a = std.testing.allocator;
+    const s = try makeServerSession(a);
+    defer { s.deinit(); a.destroy(s); }
+    const pb = try prefaceBytes(a);
+    defer a.free(pb);
+    try s.feed(pb);
+
+    var out = std.ArrayList(u8).empty;
+    defer out.deinit(a);
+    // HEADERS without END_HEADERS opens a CONTINUATION chain.
+    try frame.writeHeader(&out, a, 0, .headers, 0, 1);
+    try s.feed(out.items);
+
+    var d = std.ArrayList(u8).empty;
+    defer d.deinit(a);
+    try frame.writeData(&d, a, 1, "x", false);
+    try std.testing.expectError(conn.Error.ProtocolViolation, s.feed(d.items));
+}
+
+test "h2: CONTINUATION on a different stream than HEADERS is a protocol error" {
+    const a = std.testing.allocator;
+    const s = try makeServerSession(a);
+    defer { s.deinit(); a.destroy(s); }
+    const pb = try prefaceBytes(a);
+    defer a.free(pb);
+    try s.feed(pb);
+
+    var out = std.ArrayList(u8).empty;
+    defer out.deinit(a);
+    try frame.writeHeader(&out, a, 0, .headers, 0, 1);
+    try s.feed(out.items);
+
+    var c = std.ArrayList(u8).empty;
+    defer c.deinit(a);
+    try frame.writeHeader(&c, a, 0, .continuation, frame.Flags.END_HEADERS, 3);
+    try std.testing.expectError(conn.Error.ProtocolViolation, s.feed(c.items));
+}
+
+test "h2: client-initiated even stream id is a protocol error on the server" {
+    const a = std.testing.allocator;
+    const s = try makeServerSession(a);
+    defer { s.deinit(); a.destroy(s); }
+    const pb = try prefaceBytes(a);
+    defer a.free(pb);
+    try s.feed(pb);
+
+    const block = try encodeRequestBlock(a);
+    defer a.free(block);
+    try std.testing.expectError(conn.Error.ProtocolViolation, feedHeaders(a, s, 2, block, true, true));
+}
+
+test "h2: stream ids must increase" {
+    const a = std.testing.allocator;
+    const s = try makeServerSession(a);
+    defer { s.deinit(); a.destroy(s); }
+    const pb = try prefaceBytes(a);
+    defer a.free(pb);
+    try s.feed(pb);
+
+    const block = try encodeRequestBlock(a);
+    defer a.free(block);
+    try feedHeaders(a, s, 3, block, true, false);
+    try std.testing.expectError(conn.Error.ProtocolViolation, feedHeaders(a, s, 1, block, true, true));
+}
+
+test "h2: PUSH_PROMISE from a client is a protocol error on the server" {
+    const a = std.testing.allocator;
+    const s = try makeServerSession(a);
+    defer { s.deinit(); a.destroy(s); }
+    const pb = try prefaceBytes(a);
+    defer a.free(pb);
+    try s.feed(pb);
+
+    const block = try encodeRequestBlock(a);
+    defer a.free(block);
+    try feedHeaders(a, s, 1, block, true, false);
+
+    var out = std.ArrayList(u8).empty;
+    defer out.deinit(a);
+    try frame.writeHeader(&out, a, 4, .pushPromise, 0, 1);
+    try out.appendSlice(a, &.{ 0, 0, 0, 2 }); // promised stream id 2
+    try std.testing.expectError(conn.Error.ProtocolViolation, s.feed(out.items));
+}
+
+test "h2: WINDOW_UPDATE overflowing the connection window is a flow-control error" {
+    const a = std.testing.allocator;
+    const s = try makeServerSession(a);
+    defer { s.deinit(); a.destroy(s); }
+    const pb = try prefaceBytes(a);
+    defer a.free(pb);
+    try s.feed(pb);
+
+    var out = std.ArrayList(u8).empty;
+    defer out.deinit(a);
+    try frame.writeWindowUpdate(&out, a, 0, @intCast(frame.MAX_WINDOW));
+    try std.testing.expectError(conn.Error.FlowControlError, s.feed(out.items));
+}
+
+test "h2: DATA beyond the connection receive window is a flow-control error" {
+    const a = std.testing.allocator;
+    const s = try makeServerSession(a);
+    defer { s.deinit(); a.destroy(s); }
+    const pb = try prefaceBytes(a);
+    defer a.free(pb);
+    try s.feed(pb);
+
+    const block = try encodeRequestBlock(a);
+    defer a.free(block);
+    try feedHeaders(a, s, 1, block, true, false);
+
+    // Shrink the advertised window, then send more than it allows.
+    s.localSettings.initialWindowSize = 8;
+    var d = std.ArrayList(u8).empty;
+    defer d.deinit(a);
+    try frame.writeData(&d, a, 1, "0123456789ABCDEF", false);
+    try std.testing.expectError(conn.Error.FlowControlError, s.feed(d.items));
+}
+
+test "h2: RST_STREAM on an idle stream is a protocol error" {
+    const a = std.testing.allocator;
+    const s = try makeServerSession(a);
+    defer { s.deinit(); a.destroy(s); }
+    const pb = try prefaceBytes(a);
+    defer a.free(pb);
+    try s.feed(pb);
+
+    var out = std.ArrayList(u8).empty;
+    defer out.deinit(a);
+    try frame.writeRstStream(&out, a, 5, 0);
+    try std.testing.expectError(conn.Error.ProtocolViolation, s.feed(out.items));
+}
+
+test "h2: GOAWAY refuses new streams above last-stream-id" {
+    const a = std.testing.allocator;
+    const s = try makeServerSession(a);
+    defer { s.deinit(); a.destroy(s); }
+    const pb = try prefaceBytes(a);
+    defer a.free(pb);
+    try s.feed(pb);
+
+    var g = std.ArrayList(u8).empty;
+    defer g.deinit(a);
+    try frame.writeGoaway(&g, a, 0, 0, "");
+    try s.feed(g.items);
+
+    const block = try encodeRequestBlock(a);
+    defer a.free(block);
+    try std.testing.expectError(conn.Error.StreamClosed, feedHeaders(a, s, 1, block, true, true));
+}
+
+test "h2: header list size limit is enforced when configured" {
+    const a = std.testing.allocator;
+    const s = try makeServerSession(a);
+    defer { s.deinit(); a.destroy(s); }
+    const pb = try prefaceBytes(a);
+    defer a.free(pb);
+    try s.feed(pb);
+
+    // The decoder's limit comes from localSettings at init; shrink it for
+    // the test. Each 0x82 (indexed :method GET) is 42 decoded bytes.
+    s.hdec.maxHeaderList = 64;
+
+    var out = std.ArrayList(u8).empty;
+    defer out.deinit(a);
+    const bomb = @as([4]u8, @splat(0x82)); // 168 decoded bytes > 64
+    try frame.writeHeader(&out, a, bomb.len, .headers, frame.Flags.END_HEADERS, 1);
+    try out.appendSlice(a, &bomb);
+    try std.testing.expectError(conn.Error.ProtocolViolation, s.feed(out.items));
+}
+
+test "h2: SETTINGS ACK without a pending SETTINGS is a protocol error" {
+    const a = std.testing.allocator;
+    const s = try makeServerSession(a);
+    defer { s.deinit(); a.destroy(s); }
+    const pb = try prefaceBytes(a);
+    defer a.free(pb);
+    try s.feed(pb);
+
+    var out = std.ArrayList(u8).empty;
+    defer out.deinit(a);
+    try frame.writeSettingsAck(&out, a);
+    try std.testing.expectError(conn.Error.ProtocolViolation, s.feed(out.items));
+}
