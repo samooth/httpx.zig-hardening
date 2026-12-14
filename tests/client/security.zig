@@ -277,3 +277,97 @@ test "uri: parse handles missing scheme as path" {
     const u = try uri.parse("/just/a/path");
     try std.testing.expectEqualStrings("/just/a/path", u.path);
 }
+
+// ---------------------------------------------------------------------------
+// Client redirect security: Authorization must not cross origins
+// ---------------------------------------------------------------------------
+
+const tcp = httpx.tcp;
+
+const Srv = struct {
+    server: *httpx.Server,
+    thread: std.Thread,
+    port: u16,
+
+    fn start(a: std.mem.Allocator, io: std.Io, router_setup: *const fn (*httpx.Server) anyerror!void) !Srv {
+        const server = try a.create(httpx.Server);
+        errdefer a.destroy(server);
+        server.* = try httpx.Server.init(a, io, .{ .host = "127.0.0.1", .port = 0, .maxConnections = 8, .enableDocs = false });
+        errdefer server.deinit();
+        try router_setup(server);
+        const port = server.localPort();
+        const Run = struct {
+            fn go(s: *httpx.Server) void {
+                s.run();
+            }
+        };
+        const thread = try std.Thread.spawn(.{}, Run.go, .{server});
+        return .{ .server = server, .thread = thread, .port = port };
+    }
+
+    fn stop(self: *Srv, a: std.mem.Allocator) void {
+        self.server.stop();
+        self.thread.join();
+        self.server.deinit();
+        a.destroy(self.server);
+    }
+};
+
+var g_target_port: u16 = 0;
+
+fn redirectorRoutes(s: *httpx.Server) anyerror!void {
+    const H = struct {
+        fn redirect(ctx: *httpx.Context) anyerror!httpx.Response {
+            // Report whether the first hop carried the credential, so the
+            // test cannot pass vacuously when it was never sent at all.
+            const seen: u8 = if (ctx.header("Authorization") != null) '1' else '0';
+            const loc = try std.fmt.allocPrint(ctx.allocator, "http://127.0.0.1:{d}/target?seen={c}", .{ g_target_port, seen });
+            return .{ .status = 302, .headers = &.{.{ .name = "Location", .value = loc }} };
+        }
+    };
+    try s.router.get("/go", H.redirect, .{});
+}
+
+fn targetRoutes(s: *httpx.Server) anyerror!void {
+    const H = struct {
+        fn target(ctx: *httpx.Context) anyerror!httpx.Response {
+            const seen = ctx.queryParam("seen") orelse "?";
+            const auth = ctx.header("Authorization") orelse "NONE";
+            const body = try std.fmt.allocPrint(ctx.allocator, "first={s} second={s}", .{ seen, auth });
+            return .{ .body = body, .contentType = "text/plain" };
+        }
+    };
+    try s.router.get("/target", H.target, .{});
+}
+
+test "client: Authorization is stripped when a redirect changes the port" {
+    const a = std.testing.allocator;
+    var ctx = tcp.IoContext.init(a) catch return;
+    defer ctx.deinit();
+
+    var target = try Srv.start(a, ctx.io, targetRoutes);
+    defer target.stop(a);
+    g_target_port = target.port;
+
+    var redirector = try Srv.start(a, ctx.io, redirectorRoutes);
+    defer redirector.stop(a);
+
+    var client = httpx.Client.init(a, ctx.io, .{});
+    defer client.deinit();
+
+    const url = try std.fmt.allocPrint(a, "http://127.0.0.1:{d}/go", .{redirector.port});
+    defer a.free(url);
+
+    var resp = try client.fetch(url, .{
+        .headers = &.{
+            .{ .name = "Authorization", .value = "Bearer secret" },
+            .{ .name = "X-Test", .value = "yes" },
+        },
+    });
+    defer resp.deinit();
+
+    // The first hop really carried the credential...
+    // ...and a different port is a different origin (RFC 6454), so it must
+    // not follow the redirect.
+    try std.testing.expectEqualStrings("first=1 second=NONE", resp.bytes());
+}
