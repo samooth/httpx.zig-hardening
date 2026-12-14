@@ -129,11 +129,11 @@ test "tls: openssl s_client completes TLS 1.3 handshake" {
     const addr = try std.fmt.allocPrint(a, "127.0.0.1:{d}", .{h.port});
     defer a.free(addr);
     const out = try runClient(a, io, &.{
-        "openssl",  "s_client",
-        "-connect", addr,
-        "-CAfile",  caPath,
-        "-alpn",    "http/1.1",
-        "-verify",  "1",
+        "openssl",     "s_client",
+        "-connect",    addr,
+        "-CAfile",     caPath,
+        "-alpn",       "http/1.1",
+        "-verify",     "1",
         "-no_ign_eof",
     }, "GET /ping HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
     defer a.free(out);
@@ -163,12 +163,12 @@ test "tls: hostname mismatch is rejected by openssl" {
     const addr = try std.fmt.allocPrint(a, "127.0.0.1:{d}", .{h.port});
     defer a.free(addr);
     const out = try runClient(a, io, &.{
-        "openssl",        "s_client",
-        "-connect",       addr,
-        "-CAfile",        caPath,
-        "-servername",    "wrong.example",
+        "openssl",          "s_client",
+        "-connect",         addr,
+        "-CAfile",          caPath,
+        "-servername",      "wrong.example",
         "-verify_hostname", "wrong.example",
-        "-verify",        "1",
+        "-verify",          "1",
         "-brief",
     }, null);
     defer a.free(out);
@@ -231,8 +231,7 @@ test "tls: TLS 1.2 is not offered by default (ALPN http/1.1)" {
         "openssl",  "s_client",
         "-connect", addr,
         "-CAfile",  caPath,
-        "-tls1_2",
-        "-brief",
+        "-tls1_2",  "-brief",
     }, null);
     defer a.free(out);
 

@@ -13,7 +13,11 @@ test "ftp: unauthenticated commands are rejected" {
     var srv = ftp.Server.init(a, ctx.io, .{ .port = 0, .callbacks = cbs }) catch return;
     defer srv.deinit();
 
-    const Runner = struct { fn run(s: *ftp.Server) void { s.run(1) catch {}; } };
+    const Runner = struct {
+        fn run(s: *ftp.Server) void {
+            s.run(1) catch {};
+        }
+    };
     const t = std.Thread.spawn(.{}, Runner.run, .{&srv}) catch return;
     defer t.join();
 
@@ -52,7 +56,11 @@ test "ftp: login with default credentials succeeds" {
     var srv = ftp.Server.init(a, ctx.io, .{ .port = 0, .user = "anonymous", .password = "anonymous@", .callbacks = cbs }) catch return;
     defer srv.deinit();
 
-    const Runner = struct { fn run(s: *ftp.Server) void { s.run(1) catch {}; } };
+    const Runner = struct {
+        fn run(s: *ftp.Server) void {
+            s.run(1) catch {};
+        }
+    };
     const t = std.Thread.spawn(.{}, Runner.run, .{&srv}) catch return;
     defer t.join();
 
@@ -99,7 +107,11 @@ test "ftp: wrong password rejected" {
     var srv = ftp.Server.init(a, ctx.io, .{ .port = 0, .user = "admin", .password = "secret", .callbacks = cbs }) catch return;
     defer srv.deinit();
 
-    const Runner = struct { fn run(s: *ftp.Server) void { s.run(1) catch {}; } };
+    const Runner = struct {
+        fn run(s: *ftp.Server) void {
+            s.run(1) catch {};
+        }
+    };
     const t = std.Thread.spawn(.{}, Runner.run, .{&srv}) catch return;
     defer t.join();
 
@@ -142,7 +154,11 @@ test "ftp: oversized command does not crash" {
     var srv = ftp.Server.init(a, ctx.io, .{ .port = 0, .callbacks = cbs }) catch return;
     defer srv.deinit();
 
-    const Runner = struct { fn run(s: *ftp.Server) void { s.run(1) catch {}; } };
+    const Runner = struct {
+        fn run(s: *ftp.Server) void {
+            s.run(1) catch {};
+        }
+    };
     const t = std.Thread.spawn(.{}, Runner.run, .{&srv}) catch return;
     defer t.join();
 

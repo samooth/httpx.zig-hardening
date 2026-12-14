@@ -79,7 +79,11 @@ test "server: handles connection flood without crash" {
     }.h;
     try srv.router.get("/", helloH, .{});
 
-    const Runner = struct { fn run(s: *httpx.Server) void { s.run(); } };
+    const Runner = struct {
+        fn run(s: *httpx.Server) void {
+            s.run();
+        }
+    };
     const t = std.Thread.spawn(.{}, Runner.run, .{&srv}) catch return;
     defer t.join();
 
@@ -108,7 +112,11 @@ test "server: partial (slowloris) requests do not crash" {
     }.h;
     try srv.router.get("/", helloH, .{});
 
-    const Runner = struct { fn run(s: *httpx.Server) void { s.run(); } };
+    const Runner = struct {
+        fn run(s: *httpx.Server) void {
+            s.run();
+        }
+    };
     const t = std.Thread.spawn(.{}, Runner.run, .{&srv}) catch return;
     defer t.join();
 
@@ -153,7 +161,11 @@ test "server: oversized body rejected, not buffered" {
     }.h;
     try srv.router.post("/echo", echoH, .{});
 
-    const Runner = struct { fn run(s: *httpx.Server) void { s.run(); } };
+    const Runner = struct {
+        fn run(s: *httpx.Server) void {
+            s.run();
+        }
+    };
     const t = std.Thread.spawn(.{}, Runner.run, .{&srv}) catch return;
     defer t.join();
 

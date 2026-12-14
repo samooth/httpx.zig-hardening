@@ -130,7 +130,7 @@ test "h3: feedQuic rejects duplicate control stream" {
     defer c.deinit();
 
     // First control stream (sid 2, uni, type 0x00).
-    const ctrlPrefix = [_]u8{ 0x00 }; // stream type 0 (control)
+    const ctrlPrefix = [_]u8{0x00}; // stream type 0 (control)
     try c.feedQuic(2, &ctrlPrefix, false);
     // Second control stream -> streamCreationError.
     try std.testing.expectError(conn.Error.ProtocolViolation, c.feedQuic(6, &ctrlPrefix, false));
@@ -141,7 +141,7 @@ test "h3: feedQuic rejects push streams (no-push policy)" {
     var c = conn.Connection.init(a, .server);
     defer c.deinit();
 
-    const pushPrefix = [_]u8{ 0x01 }; // stream type 1 (push)
+    const pushPrefix = [_]u8{0x01}; // stream type 1 (push)
     try std.testing.expectError(conn.Error.ProtocolViolation, c.feedQuic(2, &pushPrefix, false));
 }
 
@@ -151,7 +151,7 @@ test "h3: feedQuic rejects client-initiated bidi on client role" {
     defer c.deinit();
 
     // Client role must not receive peer-initiated bidi streams.
-    const data = [_]u8{ 0x00 };
+    const data = [_]u8{0x00};
     try std.testing.expectError(conn.Error.ProtocolViolation, c.feedQuic(0, &data, false));
 }
 

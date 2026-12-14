@@ -18,7 +18,11 @@ test "smoke: client fetches from local server" {
     }.handle;
     try srv.router.get("/smoke", h, .{});
 
-    const Runner = struct { fn run(s: *httpx.Server) void { s.run(); } };
+    const Runner = struct {
+        fn run(s: *httpx.Server) void {
+            s.run();
+        }
+    };
     const t = std.Thread.spawn(.{}, Runner.run, .{&srv}) catch return;
     defer t.join();
 
