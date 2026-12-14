@@ -239,3 +239,47 @@ test "tls: TLS 1.2 is not offered by default (ALPN http/1.1)" {
     try std.testing.expect(std.mem.indexOf(u8, out, "Protocol version: TLSv1.2") == null or
         std.mem.indexOf(u8, out, "Verification: OK") == null);
 }
+
+test "tls: forged or tampered session tickets are rejected" {
+    const io = std.testing.io;
+
+    var keys = try httpx.tls.TicketKeys.generate(io);
+    const psk: [32]u8 = @splat(0x11);
+    const now: u64 = 1_000_000;
+    const blob = try keys.seal(io, psk, .AES_128_GCM_SHA256, now, 3600, 7, 16384, "http/1.1");
+
+    // A genuine ticket opens and carries its metadata.
+    const ok = try keys.open(&blob, now + 1000);
+    try std.testing.expectEqualSlices(u8, &psk, &ok.psk);
+    try std.testing.expectEqual(@as(u32, 16384), ok.maxEarlyData);
+
+    // Every region is authenticated: nonce, ciphertext and tag.
+    for ([_]usize{ 0, 20, blob.len - 1 }) |i| {
+        var bad = blob;
+        bad[i] ^= 0xFF;
+        try std.testing.expectError(error.InvalidTicket, keys.open(&bad, now + 1000));
+    }
+
+    // A different sealing key cannot open it.
+    var other = try httpx.tls.TicketKeys.generate(io);
+    try std.testing.expectError(error.InvalidTicket, other.open(&blob, now + 1000));
+
+    // Truncation and extension are shape errors.
+    try std.testing.expectError(error.InvalidTicket, keys.open(blob[0 .. blob.len - 1], now));
+    var longer: [blob.len + 1]u8 = undefined;
+    @memcpy(longer[0..blob.len], &blob);
+    longer[blob.len] = 0;
+    try std.testing.expectError(error.InvalidTicket, keys.open(&longer, now));
+
+    // Expiry is enforced with the documented skew.
+    try std.testing.expectError(error.TicketExpired, keys.open(&blob, now + 3600 * 1000 + 11_000));
+
+    // Rotation keeps the previous key valid for exactly one generation.
+    var next: [32]u8 = undefined;
+    try io.randomSecure(&next);
+    keys.rotate(next);
+    _ = try keys.open(&blob, now + 1000);
+    try io.randomSecure(&next);
+    keys.rotate(next);
+    try std.testing.expectError(error.InvalidTicket, keys.open(&blob, now + 1000));
+}
