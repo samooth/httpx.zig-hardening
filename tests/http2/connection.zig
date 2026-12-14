@@ -506,3 +506,39 @@ test "h2: SETTINGS ACK without a pending SETTINGS is a protocol error" {
     try frame.writeSettingsAck(&out, a);
     try std.testing.expectError(conn.Error.ProtocolViolation, s.feed(out.items));
 }
+
+test "h2: CONTINUATION flood is bounded" {
+    const a = std.testing.allocator;
+    const s = try makeServerSession(a);
+    defer {
+        s.deinit();
+        a.destroy(s);
+    }
+    const pb = try prefaceBytes(a);
+    defer a.free(pb);
+    try s.feed(pb);
+
+    // Open a header block that never ends.
+    var head = std.ArrayList(u8).empty;
+    defer head.deinit(a);
+    try frame.writeHeader(&head, a, 0, .headers, 0, 1);
+    try s.feed(head.items);
+
+    // 16 KiB fragments: the reassembly buffer is bounded by the advertised
+    // header-list size (64 KiB by default), so the fifth must be refused
+    // instead of growing memory forever.
+    const payload = try a.alloc(u8, 16384);
+    defer a.free(payload);
+    @memset(payload, 0);
+
+    var cont = std.ArrayList(u8).empty;
+    defer cont.deinit(a);
+    try frame.writeHeader(&cont, a, payload.len, .continuation, 0, 1);
+    try cont.appendSlice(a, payload);
+
+    var i: usize = 0;
+    while (i < 4) : (i += 1) {
+        try s.feed(cont.items);
+    }
+    try std.testing.expectError(conn.Error.ProtocolViolation, s.feed(cont.items));
+}
