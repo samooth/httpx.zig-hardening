@@ -179,3 +179,15 @@ test "RSV1 bit is parsed but not rejected (extension negotiation)" {
     try std.testing.expect(parsed.hdr.rsv1);
     try std.testing.expect(parsed.hdr.fin);
 }
+
+test "masking rules are enforced by role" {
+    const masked = frame.FrameHeader{ .fin = true, .opcode = .text, .masked = true, .payloadLen = 0, .maskKey = .{ 0, 0, 0, 0 } };
+    const unmasked = frame.FrameHeader{ .fin = true, .opcode = .text, .masked = false, .payloadLen = 0 };
+
+    // A server must reject unmasked client frames...
+    try std.testing.expectError(frame.Error.ProtocolViolation, frame.checkMasking(true, unmasked));
+    try frame.checkMasking(true, masked);
+    // ...and a client must reject masked server frames.
+    try std.testing.expectError(frame.Error.ProtocolViolation, frame.checkMasking(false, masked));
+    try frame.checkMasking(false, unmasked);
+}
